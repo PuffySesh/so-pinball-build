@@ -1,0 +1,46 @@
+# Writes TestFlight's "What to test" note for a build already uploaded, from the notes in sealed.bin (the last build sealed).
+# Runs only when started by hand (Actions > "TestFlight note" > Run workflow). Uses the same secrets as the iPhone build.
+name: TestFlight note
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_number:
+        description: "Build number the note is for"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  note:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: Open the sealed files
+        env:
+          SEAL_KEY: ${{ secrets.SEAL_KEY }}
+        run: |
+          node open.mjs sealed.bin "$RUNNER_TEMP/app.tgz"
+          mkdir -p mobile
+          tar -xzf "$RUNNER_TEMP/app.tgz" -C mobile capacitor.config.json dist/build-info.js
+          rm -f "$RUNNER_TEMP/app.tgz"
+      - name: Write the App Store Connect API key
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/keys"
+          echo "$ASC_KEY_P8_BASE64" | base64 --decode > "$RUNNER_TEMP/keys/AuthKey_${ASC_KEY_ID}.p8"
+      - name: Fill in What to test
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: node whats-new.mjs mobile "${{ github.event.inputs.build_number }}"
+      - name: Clean up
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/keys" mobile
